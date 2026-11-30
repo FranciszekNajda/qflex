@@ -9,9 +9,9 @@ can rebuild. This file is the single place where those choices are made:
   * CPU      : "max" with the ID-register overrides that make QEMU report
                the features gem5 implements, without pointer
                authentication, without PMU (gem5's platform has none).
-  * GIC      : GICv3. The ITS is kept (Linux panics at boot without it),
-               but stays unused: the legacy virtio-pci disk uses INTx wires
-               and there is no NIC, so no device sends MSIs/LPIs.
+  * GIC      : GICv3 without ITS (gem5's platform has none). ACPI is off,
+               so the guest is described by the device tree only (see
+               MACHINE below).
   * Disk     : legacy virtio-blk-pci (gem5's PciVirtIO only implements the
                legacy interface), with every optional feature that gem5's
                VirtIOBlock does not implement turned off.
@@ -31,7 +31,7 @@ import os
 # Bump this when the profile changes in a way that makes old snapshots
 # incompatible (e.g. a new device property). check_marker() then refuses
 # snapshots taken with an older profile.
-PROFILE_VERSION = 1
+PROFILE_VERSION = 2
 
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
@@ -45,11 +45,16 @@ NETWORK = "none"
 
 # Same as the default machine (commands/qemu.py), except:
 #   gic-version=3 : explicit, convert.py only accepts a GICv3 (revision 3).
-# The ITS is kept: Linux panics early when booted without it ("Attempted to
-# kill the idle task", tested with its=off). No device sends MSIs (the disk
-# has vectors=0 and there is no NIC), so the ITS stays unused and gem5's
-# restore needs none; convert.py checks that no LPI is pending.
-MACHINE = "virt,gic-version=3,virtualization=off,secure=off"
+#   its=off       : no ITS, like gem5's platform. The guest then never
+#                   enables LPIs, and no device can use MSIs (the disk uses
+#                   its INTx wire, vectors=0).
+#   acpi=off      : required by its=off. With ACPI, QEMU still describes an
+#                   ITS in the MADT and IORT (hw/arm/virt-acpi-build.c checks
+#                   vmc->no_its instead of vms->its), Linux probes it and
+#                   panics at boot ("Attempted to kill the idle task").
+#                   Without ACPI the guest uses the device tree, which has no
+#                   ITS node, and is the same DT as the YAML given to gem5.
+MACHINE = "virt,gic-version=3,its=off,acpi=off,virtualization=off,secure=off"
 
 # Legacy virtio-blk-pci, matching gem5's PciVirtIO + VirtIOBlock:
 #   disable-legacy=off,disable-modern=on : legacy interface only (I/O BAR0);
@@ -135,3 +140,4 @@ def check_marker(gem5: bool, image_address: str, is_boot: bool) -> None:
                 f"{image_address} was booted with gem5 profile "
                 f"v{version}, this qflex uses v{PROFILE_VERSION}: "
                 f"boot again with --gem5.")
+                
